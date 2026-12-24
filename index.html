@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<title>비공개 페이지</title>
+<style id="boot">body{font:16px/1.6 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;color:#1b2326;background:#e6eaea;text-align:center;padding:24px;box-sizing:border-box}</style>
+</head>
+<body>
+<p id="msg">여는 중입니다…</p>
+<script>
+// 열쇠는 주소의 # 뒤에 있다. # 뒤는 서버로 전송되지 않는다
+(async () => {
+  const KEY = 'web.key', say = (t) => { document.getElementById('msg').textContent = t; };
+  const stored = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
+  const raw = location.hash.slice(1) || stored();
+  if (!raw) return say('비공개 페이지입니다. 받은 링크를 끝까지 복사해서 열어 주세요.');
+  let app;
+  try {
+    const res = await fetch('app.bin', { cache: 'no-cache' }); if (!res.ok) throw 0;
+    const buf = new Uint8Array(await res.arrayBuffer());
+    try {
+      const bytes = Uint8Array.from(atob(raw.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+      const key = await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['decrypt']);
+      app = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12))));
+    } catch { return say('링크가 올바르지 않습니다. 받은 링크를 끝까지 복사했는지 확인해 주세요.'); }
+  } catch { return say('불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.'); }
+
+  try { localStorage.setItem(KEY, raw); } catch { /* 저장이 막혀 있어도 링크로 열린다 */ }
+  if (!location.hash) history.replaceState(null, '', '#' + raw);
+
+  const add = (tag, props, to = document.head) => to.append(Object.assign(document.createElement(tag), props));
+  document.title = app.title;
+  document.getElementById('boot').remove();
+  add('style', { textContent: app.css });
+  add('meta', { name: 'theme-color', content: '#10203e' });
+  add('meta', { name: 'apple-mobile-web-app-title', content: app.title });
+  add('link', { rel: 'icon', href: app.icons[192] });
+  add('link', { rel: 'apple-touch-icon', href: app.icons[180] });
+  // 홈 화면에 설치해도 열쇠가 든 주소로 열리게 한다
+  const manifest = { name: app.title, short_name: app.title, lang: 'ko', display: 'standalone', start_url: location.href, scope: new URL('./', location.href).href,
+    background_color: '#e6eaea', theme_color: '#10203e', icons: [192, 512].map((n) => ({ src: app.icons[n], sizes: `${n}x${n}`, type: 'image/png' })) };
+  add('link', { rel: 'manifest', href: URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' })) });
+  document.body.innerHTML = app.html;
+  for (const code of app.js) add('script', { textContent: code }, document.body);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
